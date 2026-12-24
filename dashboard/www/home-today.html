@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="theme.css">
+<!-- Home view: clock, date, live weather (weather.forecast_home) + 7-day strip (calendar.weather). -->
+<style>
+  html, body { color-scheme: dark; margin: 0; height: 100%; width: 100%; background: transparent; overflow: hidden;
+    font-family: var(--mc-ui); color: var(--mc-text); }
+  #wrap { height: 100%; box-sizing: border-box; padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .time { font-family: var(--mc-display); font-size: 58px; font-weight: 800; letter-spacing: .01em; line-height: .96; font-variant-numeric: tabular-nums; }
+  .time small { font-size: 24px; font-weight: 700; color: var(--mc-dim); margin-left: 6px; letter-spacing: .04em; }
+  .date { font-size: 19px; font-weight: 500; color: var(--mc-dim); margin-top: 4px; }
+  .now { display: flex; align-items: center; gap: 14px; padding-top: 10px; border-top: 1px solid var(--mc-line-subtle); }
+  .now .ico { font-size: 38px; line-height: 1; }
+  .now .t { font-family: var(--mc-display); font-size: 46px; font-weight: 800; line-height: 1; }
+  .now .c { font-family: var(--mc-display); font-size: 21px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .now .hl { font-size: 15px; color: var(--mc-dim); margin-top: 2px; }
+  .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-top: 2px; }
+  .d { text-align: center; padding: 6px 0 5px; border-radius: var(--mc-tile-radius, 10px); background: var(--mc-tile); border: 1px solid transparent; }
+  .d.today { background: var(--mc-today-bg); border-color: var(--mc-today-border); box-shadow: inset 0 -2px 0 var(--mc-accent); }
+  .d .n { font-family: var(--mc-display); font-size: 14.5px; font-weight: 700; letter-spacing: .08em; color: var(--mc-dim); text-transform: uppercase; }
+  .d.today .n { color: var(--mc-accent); }
+  .d .e { font-size: 22px; line-height: 1.35; }
+  .d .hi { font-size: 17px; font-weight: 700; }
+  .d .lo { font-size: 14px; color: var(--mc-dim); }
+  .d .p { font-size: 12.5px; font-weight: 650; color: var(--mc-secondary); min-height: 16px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div><div class="time" id="time"></div><div class="date" id="date"></div></div>
+  <div class="now" id="now"></div>
+  <div class="days" id="days"></div>
+</div>
+<script>
+const WEATHER = "weather.forecast_home", WCAL = "calendar.weather";
+const ICON = { "clear-night": "🌙", cloudy: "☁️", exceptional: "⚠️", fog: "🌫️", hail: "🌨️", lightning: "🌩️",
+  "lightning-rainy": "⛈️", partlycloudy: "⛅", pouring: "🌧️", rainy: "🌧️", snowy: "❄️", "snowy-rainy": "🌨️",
+  sunny: "☀️", windy: "💨", "windy-variant": "💨" };
+const COND = { "clear-night": "Clear", partlycloudy: "Partly cloudy", "snowy-rainy": "Snow & rain",
+  "lightning-rainy": "Storms", "windy-variant": "Windy", exceptional: "Severe weather" };
+const SUM_RE = /^\s*(\S+)\s+(-?\d+)°\s*\/\s*(-?\d+)°(?:\s+(\d+)%)?/;
+
+function hass() { try { return window.parent.document.querySelector("home-assistant").hass; } catch (e) { return null; } }
+function ymd(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+let days = [];
+
+function tick() {
+  const n = new Date();
+  const [hm, ap] = n.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).split(" ");
+  document.getElementById("time").innerHTML = `${hm}<small>${ap}</small>`;
+  document.getElementById("date").textContent = n.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+}
+
+function renderNow() {
+  const h = hass(); if (!h) return;
+  const w = h.states[WEATHER];
+  const el = document.getElementById("now");
+  if (!w || ["unavailable", "unknown"].includes(w.state)) { el.innerHTML = `<div class="c" style="color:var(--mc-dim)">Weather unavailable</div>`; return; }
+  const c = w.state, name = COND[c] || (c.charAt(0).toUpperCase() + c.slice(1));
+  const today = days.find(d => d.key === ymd(new Date()));
+  el.innerHTML = `<div class="ico wx-badge">${ICON[c] || "🌡️"}</div>
+    <div class="t">${Math.round(w.attributes.temperature)}°</div>
+    <div><div class="c">${name}</div>${today ? `<div class="hl">High ${today.hi}° · Low ${today.lo}°${today.p ? ` · ${today.p}% precip` : ""}</div>` : ""}</div>`;
+}
+
+async function loadDays() {
+  const h = hass(); if (!h) { setTimeout(loadDays, 2000); return; }
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const t1 = new Date(t0.getTime() + 7 * 86400000);
+  try {
+    const evs = await h.callApi("GET", `calendars/${WCAL}?start=${encodeURIComponent(t0.toISOString())}&end=${encodeURIComponent(t1.toISOString())}`);
+    days = evs.filter(e => e.start.date).map(e => {
+      const m = SUM_RE.exec(e.summary || ""); if (!m) return null;
+      return { key: e.start.date, e: m[1], hi: m[2], lo: m[3], p: m[4] ? +m[4] : 0 };
+    }).filter(Boolean).sort((a, b) => a.key.localeCompare(b.key)).slice(0, 7);
+  } catch (e) { days = []; }
+  const todayKey = ymd(new Date());
+  document.getElementById("days").innerHTML = days.map(d => {
+    const dt = new Date(d.key + "T12:00:00");
+    const lbl = d.key === todayKey ? "Today" : dt.toLocaleDateString("en-US", { weekday: "short" });
+    return `<div class="d${d.key === todayKey ? " today" : ""}"><div class="n">${lbl}</div><div class="e">${d.e}</div>
+      <div class="hi">${d.hi}°</div><div class="lo">${d.lo}°</div><div class="p">${d.p >= 30 ? d.p + "%" : ""}</div></div>`;
+  }).join("");
+  renderNow();
+}
+
+tick(); setInterval(tick, 1000);
+loadDays(); setInterval(loadDays, 30 * 60 * 1000);
+setInterval(renderNow, 60 * 1000);
+</script>
+</body>
+</html>

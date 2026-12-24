@@ -1,0 +1,11 @@
+/* Mission Control OPS fonts (self-hosted, fontsource). Declarations only, no rules. */
+@font-face { font-family: 'Inter Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('/local/hud/ops/inter.woff2') format('woff2-variations'); }
+@font-face { font-family: 'JetBrains Mono Variable'; font-style: normal; font-display: swap; font-weight: 100 800;
+  src: url('/local/hud/ops/jbmono.woff2') format('woff2-variations'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-display: swap; font-weight: 600;
+  src: url('/local/hud/ops/barlow-condensed-600.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-display: swap; font-weight: 700;
+  src: url('/local/hud/ops/barlow-condensed-700.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-display: swap; font-weight: 800;
+  src: url('/local/hud/ops/barlow-condensed-800.woff2') format('woff2'); }

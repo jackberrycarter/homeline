@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#1565C0">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Shopping">
+  <title>Shopping List</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body, #root { height: 100%; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f4f8; }
+    input:focus, textarea:focus { border-color: #1565C0 !important; box-shadow: 0 0 0 3px rgba(21,101,192,.15); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+const { useState, useEffect, useCallback, useRef } = React;
+
+const TOKEN_KEY = 'ha_token_v1';
+const POLL_MS   = 5000;
+
+const S = {
+  /* Login */
+  loginWrap: { height:'100%', display:'flex', flexDirection:'column', alignItems:'center',
+               justifyContent:'center', padding:'32px 24px', background:'#fff', maxWidth:440, margin:'0 auto' },
+  bigIcon:   { fontSize:72, marginBottom:16 },
+  loginH1:   { fontSize:30, fontWeight:700, color:'#1565C0', marginBottom:8 },
+  loginSub:  { fontSize:15, color:'#555', textAlign:'center', marginBottom:28, lineHeight:1.5 },
+  tokenArea: { width:'100%', fontFamily:'monospace', fontSize:12, padding:'14px',
+               border:'1.5px solid #ccc', borderRadius:12, resize:'vertical',
+               minHeight:96, outline:'none', marginBottom:14, lineHeight:1.6, background:'#fafafa' },
+  primaryBtn:{ width:'100%', padding:'16px', fontSize:18, fontWeight:600, color:'#fff',
+               background:'#1565C0', border:'none', borderRadius:12, cursor:'pointer', transition:'opacity .15s' },
+  errBox:    { width:'100%', background:'#fdecea', color:'#b71c1c', padding:'11px 16px',
+               borderRadius:8, fontSize:14, marginBottom:12, textAlign:'center' },
+  /* Shell */
+  shell:     { display:'flex', flexDirection:'column', height:'100%', maxWidth:500,
+               margin:'0 auto', background:'#fff', boxShadow:'0 0 24px rgba(0,0,0,.08)' },
+  /* Header */
+  hdr:       { background:'#1565C0', color:'#fff', padding:'0 16px', height:56,
+               display:'flex', alignItems:'center', justifyContent:'space-between', flexShrink:0 },
+  hdrTitle:  { fontSize:20, fontWeight:700, letterSpacing:.3 },
+  signOutBtn:{ background:'rgba(255,255,255,.18)', border:'none', color:'#fff',
+               padding:'7px 14px', borderRadius:8, fontSize:14, cursor:'pointer' },
+  /* Add row */
+  addRow:    { padding:'12px', borderBottom:'1px solid #eee', display:'flex', gap:10, flexShrink:0 },
+  addInput:  { flex:1, fontSize:17, padding:'12px 14px', border:'1.5px solid #ddd',
+               borderRadius:10, outline:'none', background:'#fafafa' },
+  addBtn:    { padding:'12px 20px', fontSize:17, fontWeight:600, color:'#fff',
+               background:'#1565C0', border:'none', borderRadius:10, cursor:'pointer',
+               whiteSpace:'nowrap', transition:'opacity .1s' },
+  /* List */
+  scroll:    { flex:1, overflowY:'auto', WebkitOverflowScrolling:'touch' },
+  /* Item */
+  item:      { display:'flex', alignItems:'center', padding:'15px 16px',
+               borderBottom:'1px solid #f2f2f2', cursor:'pointer',
+               userSelect:'none', minHeight:58, transition:'background .1s' },
+  circle:    { width:28, height:28, borderRadius:'50%', border:'2.5px solid #ccc',
+               display:'flex', alignItems:'center', justifyContent:'center',
+               flexShrink:0, marginRight:14, fontSize:15, fontWeight:700,
+               color:'#fff', transition:'all .15s' },
+  circleDone:{ background:'#43a047', borderColor:'#43a047' },
+  label:     { fontSize:17, lineHeight:1.3, color:'#111' },
+  labelDone: { color:'#bbb', textDecoration:'line-through' },
+  /* Section */
+  secHdr:    { padding:'6px 10px 6px 16px', fontSize:11, fontWeight:700, color:'#999',
+               letterSpacing:.9, textTransform:'uppercase', background:'#f7f7f7',
+               borderBottom:'1px solid #ebebeb', display:'flex', alignItems:'center',
+               justifyContent:'space-between' },
+  clearBtn:  { background:'none', border:'none', color:'#c62828', fontSize:11, fontWeight:700,
+               letterSpacing:.9, textTransform:'uppercase', cursor:'pointer', padding:'6px 8px' },
+  /* States */
+  emptyMsg:  { padding:'64px 24px', textAlign:'center', color:'#ccc', fontSize:17, lineHeight:1.7 },
+  errStrip:  { background:'#fdecea', color:'#b71c1c', padding:'10px 16px',
+               fontSize:14, textAlign:'center', flexShrink:0 },
+};
+
+async function api(path, token, opts = {}) {
+  const { method = 'GET', body } = opts;
+  return fetch(`/api${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+function Login({ onLogin }) {
+  const [tok,  setTok]  = useState('');
+  const [err,  setErr]  = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const connect = async () => {
+    const t = tok.trim();
+    if (!t) return;
+    setBusy(true); setErr('');
+    try {
+      const r = await api('/shopping_list', t);
+      if (r.ok) { localStorage.setItem(TOKEN_KEY, t); onLogin(t); }
+      else setErr(r.status === 401 ? 'Invalid token — check and try again.' : `HA returned ${r.status}.`);
+    } catch { setErr('Cannot reach Home Assistant. Are you on the same network?'); }
+    setBusy(false);
+  };
+
+  return (
+    <div style={S.loginWrap}>
+      <div style={S.bigIcon}>🛒</div>
+      <div style={S.loginH1}>Shopping List</div>
+      <div style={S.loginSub}>
+        Paste your Home Assistant long-lived access token.<br/>
+        You'll only need to do this once per device.
+      </div>
+      {err && <div style={S.errBox}>{err}</div>}
+      <textarea
+        style={S.tokenArea}
+        value={tok}
+        onChange={e => setTok(e.target.value)}
+        placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        autoComplete="off" spellCheck={false}
+      />
+      <button
+        style={{ ...S.primaryBtn, opacity: busy || !tok.trim() ? .5 : 1 }}
+        onClick={connect}
+        disabled={busy || !tok.trim()}
+      >{busy ? 'Connecting…' : 'Connect to Home Assistant'}</button>
+    </div>
+  );
+}
+
+function Item({ item, onToggle }) {
+  const done = item.complete;
+  return (
+    <div style={{ ...S.item, background: done ? '#fafafa' : '#fff' }} onClick={() => onToggle(item)}>
+      <div style={{ ...S.circle, ...(done ? S.circleDone : {}) }}>{done ? '✓' : ''}</div>
+      <span style={{ ...S.label, ...(done ? S.labelDone : {}) }}>{item.name}</span>
+    </div>
+  );
+}
+
+function ShoppingList({ token, onLogout }) {
+  const [items,   setItems]   = useState([]);
+  const [newItem, setNewItem] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [err,     setErr]     = useState('');
+  const inputRef = useRef(null);
+
+  const load = useCallback(async (silent = false) => {
+    try {
+      const r = await api('/shopping_list', token);
+      if (!r.ok) throw new Error(r.status);
+      setItems(await r.json());
+      setErr('');
+    } catch { setErr('Could not reach Home Assistant — retrying…'); }
+    if (!silent) setLoading(false);
+  }, [token]);
+
+  useEffect(() => {
+    load();
+    const t = setInterval(() => load(true), POLL_MS);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const add = async () => {
+    const name = newItem.trim();
+    if (!name) return;
+    setNewItem('');
+    await api('/shopping_list/item', token, { method: 'POST', body: { name } });
+    load(true);
+  };
+
+  const toggle = async item => {
+    setItems(prev => prev.map(i => i.id === item.id ? { ...i, complete: !i.complete } : i));
+    await api(`/shopping_list/item/${item.id}`, token, { method: 'POST', body: { complete: !item.complete } });
+  };
+
+  const clearCompleted = async () => {
+    const n = items.filter(i => i.complete).length;
+    if (!n) return;
+    if (!window.confirm(`Clear ${n} completed item${n === 1 ? '' : 's'}? This can't be undone.`)) return;
+    await api('/shopping_list/clear_completed', token, { method: 'POST' });
+    load(true);
+  };
+
+  const active = items.filter(i => !i.complete);
+  const done   = items.filter(i =>  i.complete);
+
+  return (
+    <div style={S.shell}>
+      <div style={S.hdr}>
+        <span style={S.hdrTitle}>🛒 Shopping List</span>
+        <button style={S.signOutBtn} onClick={onLogout}>Sign out</button>
+      </div>
+
+      <div style={S.addRow}>
+        <input
+          ref={inputRef}
+          style={S.addInput}
+          value={newItem}
+          onChange={e => setNewItem(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && add()}
+          placeholder="Add an item…"
+          autoComplete="off"
+        />
+        <button
+          style={{ ...S.addBtn, opacity: newItem.trim() ? 1 : .4 }}
+          onClick={add}
+          disabled={!newItem.trim()}
+        >Add</button>
+      </div>
+
+      {err && <div style={S.errStrip}>{err}</div>}
+
+      <div style={S.scroll}>
+        {loading ? (
+          <div style={S.emptyMsg}>Loading…</div>
+        ) : items.length === 0 ? (
+          <div style={S.emptyMsg}>Nothing here yet.<br/>Add something above!</div>
+        ) : (
+          <>
+            {active.map(i => <Item key={i.id} item={i} onToggle={toggle} />)}
+            {done.length > 0 && (
+              <>
+                <div style={S.secHdr}>
+                  <span>Completed · {done.length}</span>
+                  <button style={S.clearBtn} onClick={clearCompleted}>Clear</button>
+                </div>
+                {done.map(i => <Item key={i.id} item={i} onToggle={toggle} />)}
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
+  const logout = () => { localStorage.removeItem(TOKEN_KEY); setToken(null); };
+  return token
+    ? <ShoppingList token={token} onLogout={logout} />
+    : <Login onLogin={setToken} />;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+  </script>
+</body>
+</html>

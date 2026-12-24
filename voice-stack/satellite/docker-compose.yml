@@ -1,0 +1,39 @@
+# Workshop terminal (2026-11-02): HomeServer replaces the dead kitchen/workshop laptop.
+# What's what: README.md in this directory.
+services:
+  # Voice satellite. Poses as the old laptop (MAC_ADDRESS in lva.env) so HA keeps the
+  # same device, entities and device_id guards.
+  linux-voice-assistant:
+    container_name: linux-voice-assistant
+    image: ghcr.io/ohf-voice/linux-voice-assistant:latest
+    restart: unless-stopped
+    network_mode: host
+    user: "1000:1000"
+    group_add: [audio]
+    cap_add: [SYS_NICE]
+    env_file: lva.env
+    environment:
+      - XDG_RUNTIME_DIR=/run/user/1000
+      - PULSE_SERVER=/run/user/1000/pulse/native
+      - PULSE_COOKIE=/run/user/1000/pulse/cookie
+      - PYTHONPATH=/hb   # sitecustomize.py = mic heartbeat for the upstream #355 wedge
+    volumes:
+      - ./lva/config:/app/configuration
+      - ./lva/wakewords:/app/wakewords/custom:ro
+      - ./lva/local:/app/local
+      - ./lva/hb:/hb:ro
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - /run/user/1000:/run/user/1000
+
+  # Photo slideshow page for the kiosk (http://127.0.0.1:8765).
+  workshop-display:
+    container_name: workshop-display
+    image: python:3.13-alpine
+    restart: unless-stopped
+    ports: ["8765:8765"]
+    working_dir: /app
+    command: ["python", "-u", "server.py"]
+    volumes:
+      - ./display:/app:ro
+      - "/mnt/plex_media_12tb/slideshow/KITCHEN HomeServer:/photos:ro"

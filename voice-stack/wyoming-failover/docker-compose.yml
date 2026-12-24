@@ -1,0 +1,19 @@
+services:
+  wyoming-failover:
+    image: python:3.12-alpine
+    container_name: wyoming-failover
+    restart: unless-stopped
+    network_mode: host
+    command: python3 /app/wyoming_failover.py
+    volumes:
+      - ./wyoming_failover.py:/app/wyoming_failover.py:ro
+    environment:
+      - PRIMARY_HOST=192.168.1.50
+      - PRIMARY_PORT=10300
+      - BACKUP_HOST=127.0.0.1
+      - BACKUP_PORT=10300
+      - LISTEN_PORT=10301
+      - CONNECT_TIMEOUT=1.5
+      - FAIL_COOLDOWN=30
+      - PYTHONUNBUFFERED=1
+      - TZ=UTC

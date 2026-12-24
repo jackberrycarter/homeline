@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="theme.css">
+<!-- Home view: week ahead across your primary calendar + birthdays, family, holidays. -->
+<style>
+  html, body { color-scheme: dark; margin: 0; height: 100%; width: 100%; background: transparent; overflow: hidden;
+    font-family: var(--mc-ui); color: var(--mc-text); }
+  #wrap { height: 100%; box-sizing: border-box; padding: 12px 16px; display: flex; flex-direction: column; gap: 7px; overflow: hidden; }
+  .hdr { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; color: var(--mc-dim); letter-spacing: .16em; }
+  .hdr svg { width: 17px; height: 17px; fill: var(--mc-accent); flex: none; }
+  .day { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 12px; padding-top: 7px;
+         border-top: 1px solid var(--mc-line-subtle); }
+  .day:first-of-type { border-top: none; padding-top: 0; }
+  .dl { text-align: center; line-height: 1.05; padding-top: 1px; }
+  .dl .w { font-family: var(--mc-display); font-size: 14px; font-weight: 700; letter-spacing: .09em; color: var(--mc-dim); text-transform: uppercase; }
+  .dl .n { font-family: var(--mc-display); font-size: 28px; font-weight: 800; }
+  .day.today .dl .w, .day.today .dl .n { color: var(--mc-accent); }
+  .ev { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .work { font-size: 19px; font-weight: 700; color: var(--mc-warn); }
+  .off { font-size: 19px; font-weight: 700; color: var(--mc-ok); }
+  .e { font-size: 17px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .e .t { color: var(--mc-secondary); margin-right: 7px; font-family: var(--mc-mono); font-size: .85em; font-weight: 600; }
+  .tag { align-self: flex-start; max-width: 100%; box-sizing: border-box; font-size: 14.5px; font-weight: 600; padding: 3px 10px;
+         border-radius: var(--mc-tile-radius, 8px); background: var(--mc-tag-bg); border: 1px solid var(--mc-tag-border); color: var(--mc-tag-text);
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .none { font-size: 16px; color: var(--mc-faint); }
+  #err { color: var(--mc-crit); font-size: 15px; }
+</style>
+</head>
+<body>
+<div id="wrap"></div>
+<script>
+const CALS = ["calendar.primary", "calendar.birthdays", "calendar.family", "calendar.holidays_in_united_states"];
+const DAYS = 7;
+const SHIFT_RE = /^\s*\d{1,2}(:\d\d)?\s*(am|pm)\s*(to|-|–)\s*\d{1,2}(:\d\d)?\s*(am|pm)\s*$/i;
+const CAL_SVG = `<span class="ico-badge" style="--badge-bg:var(--mc-badge-aqua)"><svg viewBox="0 0 24 24"><path d="M19,19H5V8H19M16,1V3H8V1H6V3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H18V1M17,12H12V17H17V12Z"/></svg></span>`;
+
+function hass() { try { return window.parent.document.querySelector("home-assistant").hass; } catch (e) { return null; } }
+function ymd(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function fmtTime(iso) {
+  return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(":00", "").replace(" ", "").toLowerCase();
+}
+function onDay(ev, day) {
+  const key = ymd(day);
+  if (ev.start.date) return ev.start.date <= key && key < ev.end.date;
+  const s = new Date(ev.start.dateTime), e = new Date(ev.end.dateTime);
+  const de = new Date(day.getTime() + 86400000);
+  return s < de && e > day;
+}
+
+function renderDay(day, i, evs) {
+  const allDay = evs.filter(e => e.start.date);
+  const timed = evs.filter(e => !e.start.date).sort((a, b) => a.start.dateTime.localeCompare(b.start.dateTime));
+  const shifts = timed.filter(e => SHIFT_RE.test(e.summary || ""));
+  const other = timed.filter(e => !shifts.includes(e));
+  const dayOff = allDay.find(e => /day off/i.test(e.summary || ""));
+  const tags = allDay.filter(e => e !== dayOff);
+  let b = "";
+  for (const s of shifts) b += `<div class="work">Work ${fmtTime(s.start.dateTime)} – ${fmtTime(s.end.dateTime)}</div>`;
+  if (!shifts.length && dayOff) b += `<div class="off">Day off</div>`;
+  for (const e of other) b += `<div class="e"><span class="t">${fmtTime(e.start.dateTime)}</span>${esc(e.summary || "")}</div>`;
+  for (const t of tags) b += `<div class="tag">${esc(t.summary || "")}</div>`;
+  if (!evs.length) b = `<div class="none">Nothing</div>`;
+  const w = i === 0 ? "Today" : day.toLocaleDateString("en-US", { weekday: "short" });
+  return `<div class="day${i === 0 ? " today" : ""}"><div class="dl"><div class="w">${w}</div><div class="n">${day.getDate()}</div></div><div class="ev">${b}</div></div>`;
+}
+
+async function render() {
+  const wrap = document.getElementById("wrap");
+  const h = hass(); if (!h) { setTimeout(render, 2000); return; }
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const t1 = new Date(t0.getTime() + DAYS * 86400000);
+  const q = `?start=${encodeURIComponent(t0.toISOString())}&end=${encodeURIComponent(t1.toISOString())}`;
+  const res = await Promise.all(CALS.map(c => h.callApi("GET", `calendars/${c}${q}`).then(r => r, () => null)));
+  if (res[0] === null) { wrap.innerHTML = `<div class="hdr">${CAL_SVG}THIS WEEK</div><div id="err">Calendar unavailable</div>`; return; }
+  const evs = res.filter(Boolean).flat();
+  let html = `<div class="hdr">${CAL_SVG}THIS WEEK</div>`;
+  for (let i = 0; i < DAYS; i++) {
+    const d = new Date(t0.getTime() + i * 86400000);
+    html += renderDay(d, i, evs.filter(e => onDay(e, d)));
+  }
+  wrap.innerHTML = html;
+  const days = [...wrap.querySelectorAll(".day")];
+  while (days.length > 1 && wrap.scrollHeight > wrap.clientHeight + 1) days.pop().remove();
+}
+
+render();
+setInterval(render, 5 * 60 * 1000);
+window.addEventListener("resize", () => { clearTimeout(window._rt); window._rt = setTimeout(render, 300); });
+</script>
+</body>
+</html>

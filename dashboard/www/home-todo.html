@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="theme.css">
+<!-- Home view: to-do tile (todo.to_do_list + Task blocks calendar). Tap opens interactive #todo pop-up. -->
+<style>
+  html, body { color-scheme: dark; margin: 0; height: 100%; width: 100%; background: transparent; overflow: hidden; cursor: pointer;
+    font-family: var(--mc-ui); color: var(--mc-text); }
+  #wrap { height: 100%; box-sizing: border-box; padding: 12px 16px; display: flex; flex-direction: column; gap: 7px; }
+  .hdr { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; color: var(--mc-dim); letter-spacing: .16em; }
+  .hdr svg { width: 17px; height: 17px; fill: var(--mc-accent); flex: none; }
+  .hdr .n { margin-left: auto; letter-spacing: 0; font-size: 13px; color: var(--mc-pill-text);
+            background: var(--mc-pill-bg); border: 1px solid var(--mc-pill-border);
+            border-radius: 999px; padding: 2px 10px; font-weight: 700; }
+  .blk { border-radius: var(--mc-tile-radius, 10px); padding: 8px 11px; background: var(--mc-tile); border: 1px solid var(--mc-line-subtle);
+         font-size: 15px; color: var(--mc-dim); }
+  .blk b { color: var(--mc-text); font-weight: 650; }
+  .blk.now { background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.45); color: var(--mc-warn); }
+  .blk.now b { color: var(--mc-warn); }
+  .blk ol { margin: 6px 0 0; padding-left: 22px; color: var(--mc-text); font-size: 16px; line-height: 1.45; }
+  #list { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+  .it { display: flex; align-items: baseline; gap: 8px; font-size: 17.5px; line-height: 1.5; min-width: 0; }
+  .it .tx { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .it .tx i { font-style: normal; color: var(--mc-dim); font-weight: 500; }
+  .it .m { flex: none; font-size: 13px; color: var(--mc-dim); font-variant-numeric: tabular-nums; }
+  .it::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--mc-accent); transform: translateY(-3px); }
+  .more, .none { font-size: 14px; color: var(--mc-dim); }
+  #err { color: var(--mc-crit); font-size: 15px; }
+</style>
+</head>
+<body>
+<div id="wrap"></div>
+<script>
+const LIST = "todo.to_do_list", BLOCKS = "calendar.task_blocks";
+const PROJ_RE = /^\s*(.+?)\s+(\d+)\/(\d+)\s*:\s*(.+)$/;
+const TODO_SVG = `<span class="ico-badge" style="--badge-bg:var(--mc-badge-mint)"><svg viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M10 17L5 12L6.41 10.59L10 14.17L17.59 6.58L19 8L10 17Z"/></svg></span>`;
+
+function hass() { try { return window.parent.document.querySelector("home-assistant").hass; } catch (e) { return null; } }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function fmtTime(iso) {
+  return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(":00", "").replace(" ", "").toLowerCase();
+}
+function dayWord(d) {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const x = new Date(d); x.setHours(0, 0, 0, 0);
+  const n = Math.round((x - t) / 86400000);
+  return n === 0 ? "Today" : n === 1 ? "Tomorrow" : x.toLocaleDateString("en-US", { weekday: "long" });
+}
+
+async function render() {
+  const wrap = document.getElementById("wrap");
+  const h = hass(); if (!h) { setTimeout(render, 2000); return; }
+  let items, blocks = [];
+  try {
+    const r = await h.callWS({ type: "todo/item/list", entity_id: LIST });
+    items = (r.items || []).filter(i => i.status === "needs_action");
+  } catch (e) { wrap.innerHTML = `<div class="hdr">${TODO_SVG}TO-DO</div><div id="err">List unavailable</div>`; return; }
+  try {
+    const now = new Date(), end = new Date(now.getTime() + 8 * 86400000);
+    blocks = (await h.callApi("GET", `calendars/${BLOCKS}?start=${encodeURIComponent(now.toISOString())}&end=${encodeURIComponent(end.toISOString())}`))
+      .filter(e => e.start.dateTime && /^🧰/.test(e.summary || ""))
+      .sort((a, b) => a.start.dateTime.localeCompare(b.start.dateTime));
+  } catch (e) {}
+
+  const seen = new Set(), next = [];
+  for (const i of items) {
+    const m = PROJ_RE.exec(i.summary || "");
+    if (m) {
+      if (seen.has(m[1].toLowerCase())) continue;
+      seen.add(m[1].toLowerCase());
+    }
+    const est = /est\s+(\d+)\s*m/i.exec(i.description || "");
+    const tags = (i.description || "").toLowerCase();
+    next.push({ html: m ? `${esc(m[1])} <i>· ${esc(m[4])}</i>` : esc(i.summary),
+      meta: (tags.includes("outdoor") ? "🌲 " : tags.includes("errand") ? "🚗 " : "") + (est ? est[1] + "m" : "") });
+  }
+
+  let html = `<div class="hdr">${TODO_SVG}TO-DO<span class="n">${items.length}</span></div>`;
+  const b = blocks[0];
+  if (b) {
+    const live = new Date(b.start.dateTime) <= new Date();
+    const picks = (b.description || "").split("\n").filter(l => /^\d\.\s/.test(l)).map(l => l.replace(/^\d\.\s*/, ""));
+    html += live
+      ? `<div class="blk now"><b>Task time now</b> · until ${fmtTime(b.end.dateTime)} · pick one${picks.length ? `<ol>${picks.map(p => `<li>${esc(p)}</li>`).join("")}</ol>` : ""}</div>`
+      : `<div class="blk">Next task block: <b>${dayWord(b.start.dateTime)} ${fmtTime(b.start.dateTime)}</b></div>`;
+  }
+  html += `<div id="list">` + next.map(n => `<div class="it"><span class="tx">${n.html}</span><span class="m">${n.meta}</span></div>`).join("") + `</div>`;
+  if (!items.length) html += `<div class="none">All done</div>`;
+  wrap.innerHTML = html;
+
+  const list = document.getElementById("list");
+  const rows = [...list.children];
+  let hidden = 0;
+  while (rows.length && list.scrollHeight > list.clientHeight + 1) { rows.pop().remove(); hidden++; }
+  if (hidden) {
+    if (rows.length) { rows.pop().remove(); hidden++; }
+    const m = document.createElement("div"); m.className = "more"; m.textContent = `+${hidden} more`;
+    list.appendChild(m);
+  }
+}
+
+document.addEventListener("click", () => {
+  const w = window.parent;
+  w.history.pushState(null, "", w.location.pathname + "#todo");
+  w.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+});
+
+render();
+setInterval(render, 60 * 1000);
+window.addEventListener("resize", () => { clearTimeout(window._rt); window._rt = setTimeout(render, 300); });
+</script>
+</body>
+</html>

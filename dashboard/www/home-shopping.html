@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="theme.css">
+<!-- Home view: compact read-only shopping list tile. Tap opens interactive #shopping pop-up. -->
+<style>
+  html, body { color-scheme: dark; margin: 0; padding: 0; height: 100%; width: 100%;
+    background: transparent; overflow: hidden; cursor: pointer; font-family: var(--mc-ui); color: var(--mc-text); }
+  #wrap { height: 100%; box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .hdr { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; color: var(--mc-dim); letter-spacing: .16em; margin-bottom: 4px; }
+  .hdr svg { width: 18px; height: 18px; fill: var(--mc-accent); flex: none; }
+  .hdr .n { margin-left: auto; letter-spacing: 0; font-size: 13px; color: var(--mc-pill-text);
+            background: var(--mc-pill-bg); border: 1px solid var(--mc-pill-border);
+            border-radius: 999px; padding: 2px 10px; font-weight: 700; }
+  ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 18px; }
+  li { font-size: 17px; line-height: 1.6; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; break-inside: avoid; }
+  li::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+               background: var(--mc-accent); margin: 0 10px 3px 2px; vertical-align: middle; }
+  .more, .none { font-size: 14px; color: var(--mc-dim); margin-top: 2px; }
+  #err { color: var(--mc-crit); font-size: 15px; }
+</style>
+</head>
+<body>
+<div id="wrap"></div>
+<script>
+const ENTITY = "todo.shopping_list", MAX = 20;
+const CART_SVG = `<span class="ico-badge" style="--badge-bg:var(--mc-badge-gold)"><svg viewBox="0 0 24 24"><path d="M17,18A2,2 0 0,1 19,20A2,2 0 0,1 17,22C15.89,22 15,21.1 15,20C15,18.89 15.89,18 17,18M1,2H4.27L5.21,4H20A1,1 0 0,1 21,5C21,5.17 20.95,5.34 20.88,5.5L17.3,11.97C16.96,12.58 16.3,13 15.55,13H8.1L7.2,14.63L7.17,14.75A0.25,0.25 0 0,0 7.42,15H19V17H7C5.89,17 5,16.1 5,15C5,14.65 5.09,14.32 5.24,14.04L6.6,11.59L3,4H1V2M7,18A2,2 0 0,1 9,20A2,2 0 0,1 7,22C5.89,22 5,21.1 5,20C5,18.89 5.89,18 7,18M16,11L18.78,6H6.14L8.5,11H16Z"/></svg></span>`;
+
+function hass() { try { return window.parent.document.querySelector("home-assistant").hass; } catch (e) { return null; } }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function render() {
+  const wrap = document.getElementById("wrap");
+  const h = hass();
+  if (!h) { setTimeout(render, 2000); return; }
+  try {
+    const r = await h.callWS({ type: "todo/item/list", entity_id: ENTITY });
+    const items = (r.items || []).filter(i => i.status === "needs_action");
+    let html = `<div class="hdr">${CART_SVG}SHOPPING LIST<span class="n">${items.length}</span></div>`;
+    if (!items.length) html += `<div class="none">List is empty</div>`;
+    else {
+      html += "<ul>" + items.slice(0, MAX).map(i => `<li>${esc(i.summary)}</li>`).join("") + "</ul>";
+      if (items.length > MAX) html += `<div class="more">+${items.length - MAX} more</div>`;
+    }
+    wrap.innerHTML = html;
+  } catch (e) {
+    wrap.innerHTML = `<div class="hdr">${CART_SVG}SHOPPING LIST</div><div id="err">List unavailable</div>`;
+  }
+}
+
+document.addEventListener("click", () => {
+  const w = window.parent;
+  w.history.pushState(null, "", w.location.pathname + "#shopping");
+  w.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+});
+
+render();
+setInterval(render, 15 * 1000);
+</script>
+</body>
+</html>
