@@ -1,13 +1,13 @@
-# Mission Control & Local Voice Stack
+# Homeline
 
-**[View Full-Screen Screenshot Gallery](https://jackberrycarter.github.io/mission-control/)**
+**[View Full-Screen Screenshot Gallery](https://jackberrycarter.github.io/homeline/)**
 
 A privacy-first Alexa replacement and interactive live-wallpaper Home Assistant
 dashboard — combining local wake word detection, GPU speech-to-text with
 automatic failover, local neural text-to-speech, a multi-theme live-wallpaper
 HUD, a phone shopping-list PWA, and Linux desktop telemetry.
 
-*(Companion to [Cashline](https://github.com/jackberrycarter/cashline), [Lifeline](https://github.com/jackberrycarter/lifeline), and [Playline](https://github.com/jackberrycarter/playline).)*
+*(Companion to [Cashline](https://github.com/jackberrycarter/cashline), [Lifeline](https://github.com/jackberrycarter/lifeline), [Playline](https://github.com/jackberrycarter/playline), and [Streamline](https://github.com/jackberrycarter/streamline).)*
 
 ## Why this exists
 
