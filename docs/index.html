@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mission Control &amp; Voice — Full-Screen Screenshots</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0618;
+    --panel: #160c2b;
+    --accent: #2ee6d6;
+    --accent2: #ff3d9a;
+    --text: #f3f6fc;
+    --dim: #b4c0d4;
+    --line: rgba(255,255,255,0.12);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1100px 600px at 15% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%),
+                radial-gradient(900px 520px at 90% 0%, color-mix(in srgb, var(--accent2) 14%, transparent), transparent 55%),
+                var(--bg);
+    color: var(--text);
+    font: 400 18px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 40px 28px 72px; }
+  .badge {
+    display: inline-block; font-size: 13px; font-weight: 700; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--accent); margin-bottom: 10px;
+  }
+  h1 { font-size: clamp(36px, 5vw, 58px); line-height: 1.06; letter-spacing: -0.02em; }
+  .lead { color: var(--dim); font-size: 20px; max-width: 72ch; margin-top: 14px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px;
+    border-radius: 999px; font-size: 16px; font-weight: 600; text-decoration: none;
+    background: var(--accent); color: #071018; transition: transform .15s, filter .15s;
+  }
+  .btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
+  .btn.ghost { background: rgba(255,255,255,0.07); color: var(--text); border: 1px solid var(--line); }
+  .hint { color: var(--dim); font-size: 15px; margin-top: 28px; }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(540px, 1fr));
+    gap: 28px; margin-top: 22px;
+  }
+  @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    overflow: hidden; cursor: pointer; transition: transform .18s, border-color .18s, box-shadow .18s;
+    box-shadow: 0 18px 44px rgba(0,0,0,0.42);
+  }
+  .card:hover, .card:focus-visible {
+    transform: translateY(-3px); border-color: var(--accent);
+    box-shadow: 0 24px 56px rgba(0,0,0,0.55); outline: none;
+  }
+  .thumb { position: relative; background: #05070c; aspect-ratio: 1456 / 1000; overflow: hidden; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .zoom-tag {
+    position: absolute; right: 14px; bottom: 14px; padding: 7px 14px; border-radius: 999px;
+    background: rgba(6,10,18,0.82); border: 1px solid rgba(255,255,255,0.22);
+    font-size: 14px; font-weight: 600; color: #fff; backdrop-filter: blur(8px);
+  }
+  .meta { padding: 20px 24px 24px; }
+  .meta h2 { font-size: 22px; margin-bottom: 8px; color: #fff; }
+  .meta p { font-size: 16px; color: var(--dim); }
+
+  /* Fullscreen Lightbox */
+  .lb {
+    position: fixed; inset: 0; z-index: 100; background: rgba(4,6,12,0.96);
+    display: none; flex-direction: column; padding: 18px 24px 22px; gap: 14px;
+  }
+  .lb.on { display: flex; }
+  .lb-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .lb-title { font-size: 22px; font-weight: 700; }
+  .lb-sub { font-size: 16px; color: var(--dim); margin-top: 2px; }
+  .lb-btns { display: flex; gap: 10px; flex: none; }
+  .lb-btn {
+    border: 1px solid var(--line); background: rgba(255,255,255,0.1); color: #fff;
+    border-radius: 10px; padding: 10px 18px; font-size: 16px; font-weight: 600; cursor: pointer;
+  }
+  .lb-btn:hover { background: rgba(255,255,255,0.2); border-color: var(--accent); }
+  .lb-stage {
+    flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+  }
+  .lb-stage img {
+    max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 24px 70px rgba(0,0,0,0.8);
+  }
+  footer { margin-top: 48px; color: var(--dim); font-size: 15px; border-top: 1px solid var(--line); padding-top: 20px; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="badge">Local Voice Assistant &amp; Live-Wallpaper Home Assistant HUD</div>
+    <h1>Mission Control &amp; Voice</h1>
+    <p class="lead">A privacy-first Alexa replacement paired with an interactive desktop live-wallpaper dashboard — local wake word, GPU STT failover, and Kokoro neural TTS.</p>
+    <div class="actions">
+      <a class="btn" href="https://github.com/jackberrycarter/mission-control">View Source on GitHub</a>
+      <a class="btn ghost" href="https://hall.justin-and-dad.workers.dev/#room-mission-control-voice-2bdff">Back to the 3D Hall Room</a>
+    </div>
+    <p class="hint">Click any screenshot below to view it full-screen. Use Left / Right arrow keys to flip between views, or Esc to close.</p>
+    <section class="grid">
+      
+      <article class="card" onclick="openBox(0)" tabindex="0" role="button" aria-label="Open Mission Control — Home View (Vice Dusk) fullscreen" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBox(0)}">
+        <div class="thumb">
+          <img src="screenshots/01_home_vice.png" alt="Mission Control — Home View (Vice Dusk)" loading="lazy">
+          <span class="zoom-tag">Click for fullscreen</span>
+        </div>
+        <div class="meta">
+          <h2>Mission Control — Home View (Vice Dusk)</h2>
+          <p>Chromeless interactive live wallpaper with weather, 7-day forecast, calendar, Immich photo frame, active packages, messages, to-do, and voice-synced shopping list.</p>
+        </div>
+      </article>
+      <article class="card" onclick="openBox(1)" tabindex="0" role="button" aria-label="Open All Stats — Homelab Telemetry (Dark Slate) fullscreen" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBox(1)}">
+        <div class="thumb">
+          <img src="screenshots/02_ops_slate.png" alt="All Stats — Homelab Telemetry (Dark Slate)" loading="lazy">
+          <span class="zoom-tag">Click for fullscreen</span>
+        </div>
+        <div class="meta">
+          <h2>All Stats — Homelab Telemetry (Dark Slate)</h2>
+          <p>Full 3-column server and desktop telemetry HUD with 12/12 service status, storage pool bar, direct MJPEG camera stream, and SMART drive thermals.</p>
+        </div>
+      </article>
+      <article class="card" onclick="openBox(2)" tabindex="0" role="button" aria-label="Open Local Voice Assistant Pipeline fullscreen" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBox(2)}">
+        <div class="thumb">
+          <img src="screenshots/03_voice_pipeline.png" alt="Local Voice Assistant Pipeline" loading="lazy">
+          <span class="zoom-tag">Click for fullscreen</span>
+        </div>
+        <div class="meta">
+          <h2>Local Voice Assistant Pipeline</h2>
+          <p>Local openWakeWord, custom Wyoming GPU STT failover proxy, Home Assistant sentence triggers, Kokoro neural GPU TTS, heartbeat watchdog, and PipeWire audio ducking.</p>
+        </div>
+      </article>
+      <article class="card" onclick="openBox(3)" tabindex="0" role="button" aria-label="Open Self-Hosted Phone Shopping List PWA fullscreen" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBox(3)}">
+        <div class="thumb">
+          <img src="screenshots/04_shopping_pwa.png" alt="Self-Hosted Phone Shopping List PWA" loading="lazy">
+          <span class="zoom-tag">Click for fullscreen</span>
+        </div>
+        <div class="meta">
+          <h2>Self-Hosted Phone Shopping List PWA</h2>
+          <p>Single-file offline-capable mobile app synced instantly with voice commands and Home Assistant through a tiny zero-CORS Python proxy.</p>
+        </div>
+      </article>
+      <article class="card" onclick="openBox(4)" tabindex="0" role="button" aria-label="Open Single-Source Theme Engine &amp; Desktop Telemetry fullscreen" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBox(4)}">
+        <div class="thumb">
+          <img src="screenshots/05_telemetry_themes.png" alt="Single-Source Theme Engine &amp; Desktop Telemetry" loading="lazy">
+          <span class="zoom-tag">Click for fullscreen</span>
+        </div>
+        <div class="meta">
+          <h2>Single-Source Theme Engine &amp; Desktop Telemetry</h2>
+          <p>One Python source outputs matching HA YAML, CSS, and JS tokens across themes, paired with 16 auto-discovered MQTT desktop sensors.</p>
+        </div>
+      </article>
+    </section>
+    <footer>
+      Built by <a href="https://github.com/jackberrycarter">jackberrycarter</a> · Open source under MIT ·
+      Also see <a href="https://jackberrycarter.github.io/cashline/">Cashline</a>,
+      <a href="https://jackberrycarter.github.io/lifeline/">Lifeline</a>,
+      <a href="https://jackberrycarter.github.io/playline/">Playline</a>, and
+      <a href="https://jackberrycarter.github.io/mission-control/">Mission Control</a>.
+    </footer>
+  </div>
+
+  <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Full-screen screenshot viewer">
+    <div class="lb-top">
+      <div>
+        <div class="lb-title" id="lbTitle"></div>
+        <div class="lb-sub" id="lbSub"></div>
+      </div>
+      <div class="lb-btns">
+        <button class="lb-btn" onclick="step(-1)">&larr; Prev</button>
+        <button class="lb-btn" onclick="step(1)">Next &rarr;</button>
+        <button class="lb-btn" onclick="closeBox()">Close (Esc)</button>
+      </div>
+    </div>
+    <div class="lb-stage" onclick="if(event.target===this)closeBox()">
+      <img id="lbImg" alt="">
+    </div>
+  </div>
+
+<script>
+const ITEMS = [{"src": "screenshots/01_home_vice.png", "title": "Mission Control \u2014 Home View (Vice Dusk)", "desc": "Chromeless interactive live wallpaper with weather, 7-day forecast, calendar, Immich photo frame, active packages, messages, to-do, and voice-synced shopping list."}, {"src": "screenshots/02_ops_slate.png", "title": "All Stats \u2014 Homelab Telemetry (Dark Slate)", "desc": "Full 3-column server and desktop telemetry HUD with 12/12 service status, storage pool bar, direct MJPEG camera stream, and SMART drive thermals."}, {"src": "screenshots/03_voice_pipeline.png", "title": "Local Voice Assistant Pipeline", "desc": "Local openWakeWord, custom Wyoming GPU STT failover proxy, Home Assistant sentence triggers, Kokoro neural GPU TTS, heartbeat watchdog, and PipeWire audio ducking."}, {"src": "screenshots/04_shopping_pwa.png", "title": "Self-Hosted Phone Shopping List PWA", "desc": "Single-file offline-capable mobile app synced instantly with voice commands and Home Assistant through a tiny zero-CORS Python proxy."}, {"src": "screenshots/05_telemetry_themes.png", "title": "Single-Source Theme Engine & Desktop Telemetry", "desc": "One Python source outputs matching HA YAML, CSS, and JS tokens across themes, paired with 16 auto-discovered MQTT desktop sensors."}];
+let idx = 0;
+const lb = document.getElementById('lb');
+function show() {
+  const it = ITEMS[idx];
+  document.getElementById('lbImg').src = it.src;
+  document.getElementById('lbImg').alt = it.title;
+  document.getElementById('lbTitle').textContent = `${it.title} (${idx + 1} / ${ITEMS.length})`;
+  document.getElementById('lbSub').textContent = it.desc;
+}
+function openBox(i) { idx = i; show(); lb.classList.add('on'); }
+function closeBox() { lb.classList.remove('on'); }
+function step(d) { idx = (idx + d + ITEMS.length) % ITEMS.length; show(); }
+document.addEventListener('keydown', e => {
+  if (!lb.classList.contains('on')) return;
+  if (e.key === 'Escape') closeBox();
+  else if (e.key === 'ArrowRight') step(1);
+  else if (e.key === 'ArrowLeft') step(-1);
+});
+</script>
+</body>
+</html>

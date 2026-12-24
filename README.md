@@ -1,5 +1,7 @@
 # Mission Control & Local Voice Stack
 
+**[View Full-Screen Screenshot Gallery](https://jackberrycarter.github.io/mission-control/)**
+
 A privacy-first Alexa replacement and interactive live-wallpaper Home Assistant
 dashboard — combining local wake word detection, GPU speech-to-text with
 automatic failover, local neural text-to-speech, a multi-theme live-wallpaper
