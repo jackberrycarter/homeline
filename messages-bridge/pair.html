@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Mission Control — Google Messages Setup</title>
+<style>
+  :root {
+    --bg: #0c101a;
+    --panel: rgba(20, 26, 40, 0.94);
+    --tile: rgba(255, 255, 255, 0.05);
+    --line: rgba(140, 230, 255, 0.24);
+    --text: #f3f7fc;
+    --dim: #a5b4cc;
+    --accent: #7cf0c2;
+    --aqua: #8ce6ff;
+    --gold: #ffe07d;
+    --pink: #ff8cd4;
+    --crit: #ff5c6c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 20px; min-height: 100vh;
+    background: radial-gradient(circle at 20% 0%, #1a2440 0%, var(--bg) 60%);
+    color: var(--text); font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    font-size: 18px; line-height: 1.5;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    padding: 24px 26px; box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+  }
+  h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: .04em; text-transform: uppercase; color: var(--aqua); }
+  h2 { margin: 0 0 12px; font-size: 22px; color: var(--text); }
+  p { margin: 0 0 14px; color: var(--dim); }
+  .status-bar {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 16px 18px; border-radius: 12px; background: var(--tile); border: 1px solid var(--line);
+  }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.ok { background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+  .dot.warn { background: var(--gold); box-shadow: 0 0 12px var(--gold); }
+  .dot.bad { background: var(--crit); box-shadow: 0 0 12px var(--crit); }
+  .status-text { font-size: 19px; font-weight: 600; flex: 1 1 auto; }
+  .btn {
+    padding: 14px 24px; font-size: 18px; font-weight: 700; border-radius: 12px;
+    border: 1px solid var(--accent); background: var(--accent); color: #0b141a; cursor: pointer;
+    text-decoration: none; display: inline-flex; align-items: center; gap: 8px;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn.sec { background: var(--tile); border-color: var(--line); color: var(--text); }
+  .btn.danger { background: rgba(255, 92, 108, 0.18); border-color: var(--crit); color: #ffd4d8; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .emoji-box {
+    margin: 10px 0 4px; text-align: center; padding: 28px; border-radius: 14px;
+    background: rgba(140, 230, 255, 0.10); border: 2px solid var(--aqua);
+  }
+  .emoji-big { font-size: 92px; line-height: 1.1; margin: 14px 0; }
+  .err {
+    padding: 14px 16px; border-radius: 12px; background: rgba(255, 92, 108, 0.15);
+    border: 1px solid var(--crit); color: #ffd8dc; margin-top: 14px; font-weight: 600;
+  }
+  .ok-banner {
+    padding: 16px 18px; border-radius: 12px; background: rgba(124, 240, 194, 0.14);
+    border: 1px solid var(--accent); color: #dffef2; font-weight: 600;
+  }
+  details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+  summary { cursor: pointer; color: var(--dim); font-size: 16px; font-weight: 600; }
+  textarea {
+    width: 100%; min-height: 95px; padding: 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: #090d16; color: var(--text);
+    font-family: ui-monospace, monospace; font-size: 14px; margin: 10px 0 12px;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Google Messages — Mission Control</h1>
+    <p>Local bridge on HomeServer. Your texts stay strictly on your home network.</p>
+    <div class="status-bar">
+      <div id="dot" class="dot"></div>
+      <div id="stText" class="status-text">Checking status...</div>
+      <button id="btnRefresh" class="btn sec hidden" onclick="refreshInbox()">Refresh Inbox</button>
+      <button id="btnUnpair" class="btn danger hidden" onclick="unpair()">Unpair Phone</button>
+    </div>
+    <div id="connectedBanner" class="ok-banner hidden" style="margin-top:16px"></div>
+    <div id="globalErr" class="err hidden"></div>
+  </div>
+
+  <div id="emojiCard" class="card hidden">
+    <div class="emoji-box">
+      <div style="font-size:24px;font-weight:700">Tap this emoji on your phone:</div>
+      <div id="emojiBig" class="emoji-big"></div>
+      <div style="color:var(--dim);margin-bottom:16px">Open Google Messages on your phone if the prompt hasn't popped up yet.</div>
+      <button class="btn sec" onclick="cancelPair()">Cancel</button>
+    </div>
+  </div>
+
+  <div id="pairCard" class="card">
+    <h2>Pair Your Android Phone</h2>
+    <p>Click below to open a clean Google sign-in window on your desktop. Once you sign in, this page automatically shows the emoji to tap on your phone — no copying or dev tools needed.</p>
+    <div class="row">
+      <button id="btnAutoPair" class="btn" onclick="launchAutoPair()">Sign In with Google</button>
+    </div>
+    <div id="launchNote" style="margin-top:12px;color:var(--aqua);font-weight:600" class="hidden"></div>
+
+    <details>
+      <summary>Manual cookie fallback (only if needed)</summary>
+      <textarea id="cookieInput" placeholder="Paste Cookie header or Copy-as-cURL from messages.google.com/web/config..."></textarea>
+      <button id="btnStartGoogle" class="btn sec" onclick="startGoogle()">Start Manual Pairing</button>
+    </details>
+  </div>
+</div>
+
+<script>
+function showErr(msg) {
+  const el = document.getElementById('globalErr');
+  if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function applyStatus(st) {
+  const dot = document.getElementById('dot');
+  const txt = document.getElementById('stText');
+  const banner = document.getElementById('connectedBanner');
+  const btnUnpair = document.getElementById('btnUnpair');
+  const btnRefresh = document.getElementById('btnRefresh');
+  const emojiCard = document.getElementById('emojiCard');
+  const pairCard = document.getElementById('pairCard');
+
+  dot.className = 'dot ' + (st.state === 'connected' ? 'ok' : (st.state === 'reauth_needed' ? 'bad' : 'warn'));
+  txt.textContent = st.message || st.state;
+
+  const isConn = st.state === 'connected';
+  const isEmoji = st.state === 'pairing_emoji' && Boolean(st.pair_emoji);
+  btnUnpair.classList.toggle('hidden', !isConn && st.state !== 'reauth_needed' && st.state !== 'disconnected');
+  btnRefresh.classList.toggle('hidden', !isConn);
+
+  if (isConn) {
+    banner.textContent = `Paired and live (${st.total_convs} conversations, ${st.unread_count} unread). You can close this window and use Mission Control!`;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  emojiCard.classList.toggle('hidden', !isEmoji);
+  if (isEmoji) {
+    document.getElementById('emojiBig').textContent = st.pair_emoji;
+  }
+  pairCard.classList.toggle('hidden', isEmoji);
+
+  if (st.error && !isConn) {
+    showErr(st.error);
+  } else if (isConn) {
+    showErr('');
+  }
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/status');
+    applyStatus(await r.json());
+  } catch (e) {}
+}
+
+async function launchAutoPair() {
+  showErr('');
+  const note = document.getElementById('launchNote');
+  note.textContent = 'Opening Google sign-in window...';
+  note.classList.remove('hidden');
+  try {
+    const r = await fetch('http://127.0.0.1:8799/pair-gmessages', { mode: 'cors' });
+    if (!r.ok) throw new Error('Local helper returned HTTP ' + r.status);
+    note.textContent = 'Sign in on the Google window that just opened — this page will update automatically with the emoji.';
+  } catch (e) {
+    note.classList.add('hidden');
+    showErr('Could not reach the desktop pairing helper. Click "Connect Messages" on Mission Control or make sure the pairing helper is running.');
+  }
+}
+
+async function startGoogle() {
+  showErr('');
+  const cookies = document.getElementById('cookieInput').value.trim();
+  if (!cookies) { showErr('Paste cookies first.'); return; }
+  try {
+    const r = await fetch('/api/pair/google/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cookies, botguard: '' }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Pairing failed');
+    applyStatus(d);
+  } catch (e) {
+    showErr(e.message);
+  }
+}
+
+async function cancelPair() {
+  await fetch('/api/pair/cancel', { method: 'POST' });
+  poll();
+}
+
+async function unpair() {
+  if (!confirm('Unpair your phone from Mission Control?')) return;
+  await fetch('/api/unpair', { method: 'POST' });
+  poll();
+}
+
+async function refreshInbox() {
+  await fetch('/api/conversations?refresh=1');
+  poll();
+}
+
+// Show helper error passed via ?err=... if any
+const urlErr = new URLSearchParams(location.search).get('err');
+if (urlErr) showErr(urlErr);
+
+poll();
+const es = new EventSource('/api/events');
+es.onmessage = () => poll();
+setInterval(poll, 3000);
+</script>
+</body>
+</html>

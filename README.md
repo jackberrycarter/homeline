@@ -51,9 +51,10 @@ Microphone ─► Local Wake Word (openWakeWord on Linux Voice Assistant)
   packages, messages, to-do, shopping list) and a 3-column **All Stats**
   homelab telemetry view with 9 interactive popups.
 - **Custom web components (`www/ops-cards.js`)** — status pills, machine
-  telemetry tiles, package tracker cards, live camera card, and popups with a
-  strict alarm rule: **only genuine errors blink red; warnings stay static
-  amber; healthy stays calm.**
+  telemetry tiles, package tracker cards, live camera card, two-pane Google
+  Messages chat (text, attachments up to 25 MB, drag-and-drop, and clipboard
+  text/image copy-paste), and popups with a strict alarm rule: **only genuine
+  errors blink red; warnings stay static amber; healthy stays calm.**
 - **Interactive live wallpaper (`live-wallpaper.sh`)** — runs a chromeless
   browser window pinned below normal windows via a KDE KWin rule (with
   vendored fonts and zero CDN calls).
@@ -86,6 +87,13 @@ Microphone ─► Local Wake Word (openWakeWord on Linux Voice Assistant)
   resolves `/sys/class/hwmon` chips by name (never fragile numeric index) and
   publishes 16 auto-discovered Home Assistant sensors over MQTT with a
   last-will availability topic (`publish.py`).
+
+### 5. `messages-bridge/` — Local Google Messages Bridge
+- Standalone Go bridge (`:8795`) using `mautrix/gmessages` (`libgm`) that feeds
+  the Mission Control Messages tile and `#messages` popup over SSE with full
+  SMS/MMS/RCS threads, attachment uploads (photos, GIFs, videos, files), local
+  media caching, and desk-presence auto-pause so phone notifications keep
+  ringing when you're away.
 
 ## Adapting it for your own setup
 

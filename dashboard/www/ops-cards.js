@@ -12,7 +12,7 @@ function badgeColor(icon, label, isLink) {
   if (isLink) return T.badgePink || "#ff8cd4";
   const k = `${icon || ""} ${label || ""}`.toLowerCase();
   if (k.includes("cctv") || k.includes("workshop")) return T.badgePink || "#ff8cd4";
-  if (k.includes("desktop") || k.includes("desktop")) return T.badgeLilac || "#d4bcff";
+  if (k.includes("desktop")) return T.badgeLilac || "#d4bcff";
   if (k.includes("server-network") || k.includes("service") || k.includes("shield") || k.includes("check")) return T.badgeMint || "#7cf0c2";
   if (k.includes("harddisk") || k.includes("storage") || k.includes("database") || k.includes("thermometer") || k.includes("flash") || k.includes("power")) return T.badgeGold || "#ffe07d";
   if (k.includes("plex") || k.includes("play-network") || k.includes("media")) return T.badgeGold || "#ffe07d";
@@ -826,6 +826,20 @@ function getMcMsgStore(api, opener) {
       this.refresh(false);
       return d.message;
     },
+    async sendMedia(convId, file, text = "") {
+      const fd = new FormData();
+      fd.append("file", file, file.name || "attachment");
+      if (file.type) fd.append("mime", file.type);
+      if (text) fd.append("text", text);
+      const r = await fetch(`${this.base}/api/conversations/${encodeURIComponent(convId)}/send-media`, {
+        method: "POST",
+        body: fd,
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      this.refresh(false);
+      return d.message;
+    },
     async markRead(convId) {
       try {
         await fetch(`${this.base}/api/conversations/${encodeURIComponent(convId)}/read`, { method: "POST" });
@@ -1147,9 +1161,26 @@ class OpsMessagesPopup extends HTMLElement {
     this._onHash = () => {
       if (this._root && this._isOpen()) this._syncFromStoreOpen();
     };
+    this._onWinPaste = (ev) => {
+      if (!this._root || !this._isOpen() || this._newMode) return;
+      const conv = this._activeConv();
+      if (!conv || conv.read_only) return;
+      const path = ev.composedPath ? ev.composedPath() : [];
+      if (path.includes(this._replyBox) || path.includes(this._newSearch)) return;
+      this._handlePaste(ev, false);
+    };
+    this._onWinKeydown = (ev) => {
+      if (ev.key === "Escape" && this._lb && !this._lb.classList.contains("hidden")) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._lb.classList.add("hidden");
+      }
+    };
     window.addEventListener("mc-messages-open", this._onOpenEv);
     window.addEventListener("hashchange", this._onHash);
     window.addEventListener("location-changed", this._onHash);
+    window.addEventListener("paste", this._onWinPaste);
+    window.addEventListener("keydown", this._onWinKeydown, true);
     if (this._store && !this._unsub) {
       this._unsub = this._store.subscribe((ev) => this._onStoreEvent(ev));
     }
@@ -1168,6 +1199,9 @@ class OpsMessagesPopup extends HTMLElement {
     window.removeEventListener("mc-messages-open", this._onOpenEv);
     window.removeEventListener("hashchange", this._onHash);
     window.removeEventListener("location-changed", this._onHash);
+    if (this._onWinPaste) window.removeEventListener("paste", this._onWinPaste);
+    if (this._onWinKeydown) window.removeEventListener("keydown", this._onWinKeydown, true);
+    this._clearPendingFiles();
   }
   _isOpen() { return location.hash === "#messages"; }
   _touchInteract() { this._lastInteract = Date.now(); }
@@ -1205,20 +1239,23 @@ class OpsMessagesPopup extends HTMLElement {
     this._loadingMsgs = false;
     this._sending = false;
     this._errMsg = "";
+    this._pendingFiles = [];
+    this._dragDepth = 0;
     this._bannerSig = "";
     this._sideSig = "";
     this._hdrSig = "";
     this._msgsSig = "";
     this._root = this.shadowRoot || this.attachShadow({ mode: "open" });
     this._root.innerHTML = `<style>
-      :host { display: block; font-family: ${T.ui}; color: ${T.text}; }
+      :host { display: block; font-family: ${T.ui}; color: ${T.text}; user-select: text; -webkit-user-select: text; }
       .shell { display: grid; grid-template-columns: 310px minmax(0, 1fr); height: 72vh; min-height: 520px; max-height: 760px;
-               border-radius: ${R}px; overflow: hidden; border: 1px solid ${T.line}; background: ${T.bgPrimary || "#181c26"}; }
+               border-radius: ${R}px; overflow: hidden; border: 1px solid ${T.line}; background: ${T.bgPrimary || "#181c26"};
+               user-select: text; -webkit-user-select: text; }
       .side { display: flex; flex-direction: column; border-right: 1px solid ${T.line}; background: rgba(14, 18, 28, 0.72); min-height: 0; }
       .side-bar { display: flex; align-items: center; gap: 6px; padding: 10px 10px; border-bottom: 1px solid ${T.line}; flex: none; flex-wrap: wrap; }
       .sbtn { height: 34px; padding: 0 11px; border-radius: ${TR}px; border: 1px solid ${T.line};
               background: ${T.tile}; color: ${T.text}; font: 600 14px/1 ${T.ui}; cursor: pointer;
-              display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
+              display: inline-flex; align-items: center; gap: 5px; text-decoration: none; user-select: none; }
       .sbtn:hover { background: ${T.tileHoverBg}; border-color: ${T.tileHoverBorder}; }
       .sbtn.pri { background: ${T.badgeMint || "#7cf0c2"}; border-color: ${T.badgeMint || "#7cf0c2"}; color: #0c141c; font-weight: 700; }
       .sbtn.on { background: ${T.pillBg}; border-color: ${T.pillBorder}; color: ${T.pillText}; }
@@ -1226,7 +1263,7 @@ class OpsMessagesPopup extends HTMLElement {
       .tlist { flex: 1 1 auto; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px;
                scrollbar-width: thin; scrollbar-color: ${T.line} transparent; }
       .titem { display: flex; align-items: center; gap: 8px; padding: 10px 11px; border-radius: ${TR}px;
-               border: 1px solid transparent; background: rgba(255,255,255,0.03); cursor: pointer; min-width: 0; }
+               border: 1px solid transparent; background: rgba(255,255,255,0.03); cursor: pointer; min-width: 0; user-select: none; }
       .titem:hover { background: ${T.tileHoverBg}; border-color: ${T.line}; }
       .titem.active { background: rgba(${T.accentRgb || "255, 110, 199"}, 0.18); border-color: rgba(${T.accentRgb || "255, 110, 199"}, 0.60); }
       .titem .tdot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: transparent; }
@@ -1239,27 +1276,28 @@ class OpsMessagesPopup extends HTMLElement {
       .tsnip { margin-top: 3px; font-size: 13.5px; color: ${T.dim}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .titem.unread .tsnip { color: ${T.text}; }
       .main { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
-      .pane { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+      .pane { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; position: relative; }
       .banner { padding: 10px 16px; background: rgba(251, 191, 36, 0.14); border-bottom: 1px solid rgba(251, 191, 36, 0.45);
                 display: flex; align-items: center; gap: 12px; font-size: 15px; color: ${T.text}; flex: none; }
       .banner a { margin-left: auto; padding: 7px 14px; border-radius: ${TR}px; background: ${T.badgeMint || "#7cf0c2"};
                   color: #0c141c; font-weight: 700; text-decoration: none; font-size: 14px; white-space: nowrap; }
       .mhdr { display: flex; align-items: center; gap: 10px; padding: 13px 18px; border-bottom: 1px solid ${T.line};
               background: rgba(255,255,255,0.03); flex: none; }
-      .mhdr-name { font-size: 20px; font-weight: 750; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .mhdr-sub { font-size: 14px; color: ${T.dim}; margin-left: 4px; }
+      .mhdr-name { font-size: 20px; font-weight: 750; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; -webkit-user-select: text; }
+      .mhdr-sub { font-size: 14px; color: ${T.dim}; margin-left: 4px; user-select: text; -webkit-user-select: text; }
       .mhdr-tag { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 5px;
                   background: ${T.tagBg}; border: 1px solid ${T.tagBorder}; color: ${T.tagText}; }
       .mhdr-r { margin-left: auto; display: flex; gap: 8px; flex: none; }
       .msgs { flex: 1 1 auto; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;
               scrollbar-width: thin; scrollbar-color: ${T.line} transparent; }
       .day { align-self: center; font-size: 12.5px; font-weight: 600; color: ${T.faint}; letter-spacing: .06em; text-transform: uppercase;
-             padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,0.05); margin: 6px 0; }
+             padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,0.05); margin: 6px 0; user-select: none; }
       .mwrap { display: flex; flex-direction: column; max-width: 78%; }
       .mwrap.in { align-self: flex-start; align-items: flex-start; }
       .mwrap.out { align-self: flex-end; align-items: flex-end; }
       .msender { font-size: 13px; font-weight: 650; color: ${T.secondary || "#42d4f4"}; margin: 0 0 3px 6px; }
-      .bubble { padding: 11px 15px; border-radius: 14px; font-size: 16.5px; line-height: 1.45; word-break: break-word; white-space: pre-wrap; }
+      .bubble { padding: 11px 15px; border-radius: 14px; font-size: 16.5px; line-height: 1.45; word-break: break-word; white-space: pre-wrap;
+                user-select: text; -webkit-user-select: text; cursor: text; }
       .mwrap.in .bubble { background: rgba(255, 255, 255, 0.09); border: 1px solid ${T.line}; color: #fff; border-bottom-left-radius: 4px; }
       .mwrap.out .bubble { background: rgba(${T.accentRgb || "255, 110, 199"}, 0.24); border: 1px solid rgba(${T.accentRgb || "255, 110, 199"}, 0.55); color: #fff; border-bottom-right-radius: 4px; }
       .mlink { color: ${T.secondary || "#8ce6ff"}; text-decoration: underline; }
@@ -1267,31 +1305,63 @@ class OpsMessagesPopup extends HTMLElement {
       .mmedia img { max-width: 340px; max-height: 280px; border-radius: 10px; cursor: zoom-in; object-fit: cover;
                     border: 1px solid ${T.line}; background: #0c101a; display: block; }
       .mmedia video { max-width: 340px; max-height: 260px; border-radius: 10px; }
-      .mmeta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; color: ${T.faint}; padding: 0 4px; }
+      .mfile { display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; border-radius: 9px;
+               background: rgba(255,255,255,0.08); border: 1px solid ${T.line}; color: ${T.secondary || "#8ce6ff"};
+               text-decoration: none; font-size: 15px; font-weight: 600; }
+      .mfile:hover { background: rgba(255,255,255,0.14); text-decoration: underline; }
+      .mmeta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; color: ${T.faint}; padding: 0 4px; user-select: none; }
       .mmeta .fail { color: ${T.crit}; font-weight: 700; }
       .reacts { display: flex; gap: 5px; margin-top: 4px; flex-wrap: wrap; }
       .react { font-size: 14px; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,0.09); border: 1px solid ${T.line}; }
-      .comp { display: flex; align-items: flex-end; gap: 10px; padding: 12px 16px; border-top: 1px solid ${T.line};
-              background: rgba(14, 18, 28, 0.78); flex: none; }
-      .comp textarea { flex: 1 1 auto; min-height: 46px; max-height: 130px; padding: 11px 14px; border-radius: 12px;
+      .comp-wrap { display: flex; flex-direction: column; border-top: 1px solid ${T.line}; background: rgba(14, 18, 28, 0.78); flex: none; }
+      .att-tray { display: flex; align-items: center; gap: 10px; padding: 10px 16px 2px; flex-wrap: wrap; }
+      .att-chip { position: relative; display: inline-flex; align-items: center; gap: 9px; padding: 6px 10px 6px 6px;
+                  border-radius: 10px; background: rgba(255,255,255,0.08); border: 1px solid ${T.line}; max-width: 240px; }
+      .att-thumb { width: 52px; height: 52px; border-radius: 7px; object-fit: cover; flex: none; background: #0c101a; border: 1px solid ${T.lineSubtle}; }
+      .att-ico { width: 44px; height: 44px; border-radius: 7px; flex: none; background: rgba(255,255,255,0.07);
+                 display: inline-flex; align-items: center; justify-content: center; color: ${T.secondary || "#8ce6ff"}; }
+      .att-ico ha-icon { --mdc-icon-size: 24px; }
+      .att-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .att-name { font-size: 14px; font-weight: 650; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .att-size { font: 500 12px/1 ${T.mono}; color: ${T.dim}; }
+      .att-rm { width: 26px; height: 26px; border-radius: 50%; border: 1px solid ${T.line}; background: rgba(12, 16, 24, 0.9);
+                color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+                flex: none; margin-left: 2px; font-size: 16px; line-height: 1; padding: 0; }
+      .att-rm:hover { background: ${T.crit}; border-color: ${T.crit}; }
+      .comp { display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px 12px; flex: none; }
+      .icon-btn { width: 46px; height: 46px; border-radius: 12px; border: 1px solid ${T.line};
+                  background: ${T.tile}; color: ${T.text}; cursor: pointer; flex: none; padding: 0;
+                  display: inline-flex; align-items: center; justify-content: center; user-select: none;
+                  transition: background .15s, border-color .15s, color .15s; }
+      .icon-btn ha-icon { --mdc-icon-size: 22px; }
+      .icon-btn:hover:not(:disabled) { background: ${T.tileHoverBg}; border-color: ${T.tileHoverBorder}; color: ${T.accent}; }
+      .icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .comp textarea { flex: 1 1 auto; min-height: 46px; max-height: 130px; padding: 10px 14px; border-radius: 12px;
                        border: 1px solid ${T.line}; background: ${T.inputBg || "#232938"}; color: #fff;
-                       font: 500 17px/1.35 ${T.ui}; resize: none; outline: none; box-sizing: border-box; }
+                       font: 500 17px/1.35 ${T.ui}; resize: none; outline: none; box-sizing: border-box;
+                       overflow-y: hidden; user-select: text; -webkit-user-select: text; }
       .comp textarea:focus { border-color: ${T.accent}; }
       .send-btn { height: 46px; padding: 0 22px; border-radius: 12px; border: none;
                   background: ${T.badgeMint || "#7cf0c2"}; color: #0c141c; font: 700 16px/1 ${T.ui};
-                  cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 6px; }
+                  cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 6px; user-select: none; }
       .send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
       .send-btn:hover:not(:disabled) { filter: brightness(1.08); }
+      .drop-overlay { position: absolute; inset: 10px; z-index: 30; border-radius: 14px;
+                      border: 2.5px dashed ${T.badgeMint || "#7cf0c2"}; background: rgba(14, 20, 32, 0.88);
+                      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+                      color: #fff; font: 700 20px/1.2 ${T.ui}; pointer-events: none; }
+      .drop-overlay ha-icon { --mdc-icon-size: 46px; color: ${T.badgeMint || "#7cf0c2"}; }
       .ro-note { padding: 14px 18px; border-top: 1px solid ${T.line}; font-size: 15px; color: ${T.dim}; text-align: center; flex: none; }
       .err-bar { padding: 8px 16px; background: rgba(255, 77, 94, 0.18); color: #ffd4d8; font-size: 14.5px; font-weight: 600; flex: none; }
       .empty-main { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; color: ${T.dim}; font-size: 17px; padding: 24px; text-align: center; }
       .new-pane { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; padding: 18px; gap: 14px; }
       .new-input { width: 100%; padding: 13px 16px; border-radius: 12px; border: 1px solid ${T.line};
-                   background: ${T.inputBg || "#232938"}; color: #fff; font: 500 17px/1.3 ${T.ui}; outline: none; box-sizing: border-box; }
+                   background: ${T.inputBg || "#232938"}; color: #fff; font: 500 17px/1.3 ${T.ui}; outline: none; box-sizing: border-box;
+                   user-select: text; -webkit-user-select: text; }
       .new-input:focus { border-color: ${T.accent}; }
       .clist { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
       .citem { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; border-radius: ${TR}px;
-               background: ${T.tile}; border: 1px solid ${T.lineSubtle}; cursor: pointer; }
+               background: ${T.tile}; border: 1px solid ${T.lineSubtle}; cursor: pointer; user-select: none; }
       .citem:hover { background: ${T.tileHoverBg}; border-color: ${T.tileHoverBorder}; }
       .cname { font-size: 16.5px; font-weight: 650; color: #fff; }
       .cphone { font: 500 14.5px/1 ${T.mono}; color: ${T.dim}; }
@@ -1314,6 +1384,10 @@ class OpsMessagesPopup extends HTMLElement {
         <div class="banner hidden"></div>
         <div class="pane empty-view"><div class="empty-main"><span>Pick a conversation on the left, or click <b>+ New</b> to start a text.</span></div></div>
         <div class="pane thread-view hidden">
+          <div class="drop-overlay hidden" id="dropOverlay">
+            <ha-icon icon="mdi:paperclip-plus"></ha-icon>
+            <span>Drop photos or files to attach</span>
+          </div>
           <div class="mhdr">
             <span class="mhdr-name" id="hdrName"></span>
             <span class="mhdr-sub hidden" id="hdrSub"></span>
@@ -1327,9 +1401,15 @@ class OpsMessagesPopup extends HTMLElement {
           <div class="err-bar hidden" id="threadErr"></div>
           <div class="msgs" id="msgScroll"></div>
           <div class="ro-note hidden" id="roNote">This sender doesn't accept replies.</div>
-          <div class="comp" id="compBar">
-            <textarea id="replyBox" rows="1" placeholder="Type a reply… (Enter to send)"></textarea>
-            <button class="send-btn" id="btnSend" type="button">Send</button>
+          <div class="comp-wrap" id="compBar">
+            <div class="att-tray hidden" id="attTray"></div>
+            <div class="comp">
+              <input type="file" id="fileInput" class="hidden" multiple>
+              <button class="icon-btn" id="btnAttach" type="button" title="Attach photo or file"><ha-icon icon="mdi:paperclip"></ha-icon></button>
+              <button class="icon-btn" id="btnPaste" type="button" title="Paste text or image from clipboard"><ha-icon icon="mdi:content-paste"></ha-icon></button>
+              <textarea id="replyBox" rows="1" placeholder="Type a reply, paste image, or drop file… (Enter to send)"></textarea>
+              <button class="send-btn" id="btnSend" type="button">Send</button>
+            </div>
           </div>
         </div>
         <div class="pane new-view hidden">
@@ -1353,6 +1433,7 @@ class OpsMessagesPopup extends HTMLElement {
     this._banner = this._root.querySelector(".banner");
     this._emptyView = this._root.querySelector(".empty-view");
     this._threadView = this._root.querySelector(".thread-view");
+    this._dropOverlay = this._root.querySelector("#dropOverlay");
     this._newView = this._root.querySelector(".new-view");
     this._hdrName = this._root.querySelector("#hdrName");
     this._hdrSub = this._root.querySelector("#hdrSub");
@@ -1363,6 +1444,10 @@ class OpsMessagesPopup extends HTMLElement {
     this._msgScroll = this._root.querySelector("#msgScroll");
     this._roNote = this._root.querySelector("#roNote");
     this._compBar = this._root.querySelector("#compBar");
+    this._attTray = this._root.querySelector("#attTray");
+    this._fileInput = this._root.querySelector("#fileInput");
+    this._btnAttach = this._root.querySelector("#btnAttach");
+    this._btnPaste = this._root.querySelector("#btnPaste");
     this._replyBox = this._root.querySelector("#replyBox");
     this._btnSend = this._root.querySelector("#btnSend");
     this._newSearch = this._root.querySelector("#newSearch");
@@ -1370,6 +1455,11 @@ class OpsMessagesPopup extends HTMLElement {
     this._contactMatches = this._root.querySelector("#contactMatches");
     this._lb = this._root.querySelector(".lightbox");
     this._lbImg = this._lb.querySelector("img");
+
+    // Keep Bubble Card / HA document-level listeners from blocking right-click Copy/Paste or text selection.
+    for (const evtName of ["contextmenu", "copy", "cut"]) {
+      this._root.addEventListener(evtName, (ev) => ev.stopPropagation());
+    }
 
     this._root.querySelector("#btnPairCfg").href = this._store.pairUrl();
     this._root.querySelector("#btnNew").addEventListener("click", () => this._showNewMode());
@@ -1397,16 +1487,63 @@ class OpsMessagesPopup extends HTMLElement {
     });
     this._newSearch.addEventListener("input", () => this._renderContactMatches());
     this._newSearch.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape") ev.stopPropagation();
       if (ev.key === "Enter") {
         const v = this._newSearch.value.trim();
         if (/\d{5,}/.test(v.replace(/\D/g, ""))) this._startChatWith(v);
       }
     });
+    this._btnAttach.addEventListener("click", () => {
+      this._touchInteract();
+      if (this._sending) return;
+      this._fileInput.value = "";
+      this._fileInput.click();
+    });
+    this._fileInput.addEventListener("change", () => {
+      this._touchInteract();
+      const files = Array.from(this._fileInput.files || []);
+      if (files.length) this._stageFiles(files);
+      this._fileInput.value = "";
+      this._replyBox.focus();
+    });
+    this._btnPaste.addEventListener("click", () => this._pasteFromClipboardBtn());
     this._btnSend.addEventListener("click", () => this._sendReply());
+    this._replyBox.addEventListener("input", () => this._autoSizeReplyBox());
+    this._replyBox.addEventListener("paste", (ev) => this._handlePaste(ev, true));
     this._replyBox.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape") ev.stopPropagation();
       if (ev.key === "Enter" && !ev.shiftKey) {
         ev.preventDefault();
         this._sendReply();
+      }
+    });
+    // Drag-and-drop files onto the chat pane
+    const hasFiles = (ev) => Array.from(ev.dataTransfer?.types || []).includes("Files");
+    this._threadView.addEventListener("dragenter", (ev) => {
+      if (!hasFiles(ev) || this._activeConv()?.read_only) return;
+      ev.preventDefault();
+      this._dragDepth += 1;
+      this._dropOverlay.classList.remove("hidden");
+    });
+    this._threadView.addEventListener("dragover", (ev) => {
+      if (!hasFiles(ev) || this._activeConv()?.read_only) return;
+      ev.preventDefault();
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+    });
+    this._threadView.addEventListener("dragleave", (ev) => {
+      if (!hasFiles(ev)) return;
+      this._dragDepth = Math.max(0, this._dragDepth - 1);
+      if (this._dragDepth === 0) this._dropOverlay.classList.add("hidden");
+    });
+    this._threadView.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      this._dragDepth = 0;
+      this._dropOverlay.classList.add("hidden");
+      if (this._activeConv()?.read_only) return;
+      const files = Array.from(ev.dataTransfer?.files || []);
+      if (files.length) {
+        this._stageFiles(files);
+        this._replyBox.focus();
       }
     });
     this._lb.addEventListener("click", () => this._lb.classList.add("hidden"));
@@ -1552,6 +1689,7 @@ class OpsMessagesPopup extends HTMLElement {
       this._msgsSig = "";
       this._hdrSig = "";
       this._loadingMsgs = true;
+      this._clearPendingFiles();
     }
     this._renderSidebar();
     this._renderThreadHeader();
@@ -1666,6 +1804,16 @@ class OpsMessagesPopup extends HTMLElement {
             const aud = document.createElement("audio");
             aud.src = fullUrl; aud.controls = true;
             mbox.appendChild(aud);
+          } else if (fullUrl) {
+            const a = document.createElement("a");
+            a.className = "mfile";
+            const sep = fullUrl.includes("?") ? "&" : "?";
+            const fname = med.file_name || "attachment";
+            a.href = `${fullUrl}${sep}name=${encodeURIComponent(fname)}`;
+            a.download = fname;
+            a.target = "_blank";
+            a.textContent = `📎 ${med.file_name || med.mime_type || "Attachment"}`;
+            mbox.appendChild(a);
           } else {
             const sp = document.createElement("div");
             sp.textContent = `📎 ${med.file_name || med.mime_type || "Attachment"}`;
@@ -1711,23 +1859,273 @@ class OpsMessagesPopup extends HTMLElement {
       sc.scrollTop = prevScroll;
     }
   }
+  _autoSizeReplyBox() {
+    const ta = this._replyBox;
+    if (!ta) return;
+    ta.style.height = "auto";
+    const h = Math.min(130, Math.max(46, ta.scrollHeight));
+    ta.style.height = h + "px";
+    ta.style.overflowY = ta.scrollHeight > 130 ? "auto" : "hidden";
+  }
+  _insertTextAtCursor(text) {
+    const ta = this._replyBox;
+    if (!ta || !text) return;
+    ta.focus();
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? ta.value.length;
+    ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+    const pos = start + text.length;
+    ta.selectionStart = ta.selectionEnd = pos;
+    this._autoSizeReplyBox();
+  }
+  _fmtSize(bytes) {
+    if (!bytes && bytes !== 0) return "";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  _clearPendingFiles() {
+    for (const item of this._pendingFiles || []) {
+      if (item.url) { try { URL.revokeObjectURL(item.url); } catch (_) {} }
+    }
+    this._pendingFiles = [];
+    if (this._attTray) {
+      this._attTray.innerHTML = "";
+      this._attTray.classList.add("hidden");
+    }
+  }
+  _stageFiles(files) {
+    const maxBytes = 25 * 1024 * 1024;
+    let rejected = [];
+    for (const raw of files) {
+      if (!raw || raw.size === 0) continue;
+      if (raw.size > maxBytes) {
+        rejected.push(`${raw.name || "file"} (>25 MB)`);
+        continue;
+      }
+      let file = raw;
+      if (!file.name || file.name === "image.png" || file.name === "blob") {
+        const ext = (file.type || "image/png").split("/")[1]?.replace("jpeg", "jpg") || "png";
+        const ts = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
+        file = new File([raw], `pasted-${ts}.${ext}`, { type: file.type || "image/png" });
+      }
+      const isImg = (file.type || "").startsWith("image/");
+      const url = isImg ? URL.createObjectURL(file) : "";
+      this._pendingFiles.push({ id: `${Date.now()}-${Math.random()}`, file, isImg, url });
+    }
+    if (rejected.length) {
+      this._errMsg = `Too large to send (25 MB max): ${rejected.join(", ")}`;
+      this._hdrSig = "";
+      this._renderThreadHeader();
+    } else if (this._errMsg) {
+      this._errMsg = "";
+      this._hdrSig = "";
+      this._renderThreadHeader();
+    }
+    this._renderPendingFiles();
+  }
+  _renderPendingFiles() {
+    const tray = this._attTray;
+    if (!tray) return;
+    tray.innerHTML = "";
+    const list = this._pendingFiles || [];
+    tray.classList.toggle("hidden", list.length === 0);
+    for (const item of list) {
+      const chip = document.createElement("div");
+      chip.className = "att-chip";
+      if (item.isImg && item.url) {
+        const img = document.createElement("img");
+        img.className = "att-thumb";
+        img.src = item.url;
+        img.alt = item.file.name;
+        chip.appendChild(img);
+      } else {
+        const ico = document.createElement("div");
+        ico.className = "att-ico";
+        const mime = item.file.type || "";
+        const iconName = mime.startsWith("video/") ? "mdi:video-outline"
+          : mime.startsWith("audio/") ? "mdi:music-note"
+          : "mdi:file-document-outline";
+        ico.innerHTML = `<ha-icon icon="${iconName}"></ha-icon>`;
+        chip.appendChild(ico);
+      }
+      const meta = document.createElement("div");
+      meta.className = "att-meta";
+      const nm = document.createElement("div");
+      nm.className = "att-name";
+      nm.textContent = item.file.name;
+      nm.title = item.file.name;
+      const sz = document.createElement("div");
+      sz.className = "att-size";
+      sz.textContent = this._fmtSize(item.file.size);
+      meta.appendChild(nm);
+      meta.appendChild(sz);
+      chip.appendChild(meta);
+
+      const rm = document.createElement("button");
+      rm.className = "att-rm";
+      rm.type = "button";
+      rm.title = "Remove attachment";
+      rm.textContent = "×";
+      rm.addEventListener("click", () => {
+        if (item.url) { try { URL.revokeObjectURL(item.url); } catch (_) {} }
+        this._pendingFiles = this._pendingFiles.filter((x) => x.id !== item.id);
+        this._renderPendingFiles();
+      });
+      chip.appendChild(rm);
+      tray.appendChild(chip);
+    }
+  }
+  _handlePaste(ev, fromTextarea) {
+    this._touchInteract();
+    const cd = ev.clipboardData;
+    if (!cd) return;
+    const files = [];
+    const seen = new Set();
+    for (const item of Array.from(cd.items || [])) {
+      if (item.kind === "file") {
+        const f = item.getAsFile();
+        if (f) {
+          const k = `${f.name}|${f.size}|${f.type}`;
+          if (!seen.has(k)) { seen.add(k); files.push(f); }
+        }
+      }
+    }
+    for (const f of Array.from(cd.files || [])) {
+      const k = `${f.name}|${f.size}|${f.type}`;
+      if (!seen.has(k)) { seen.add(k); files.push(f); }
+    }
+    const plain = cd.getData("text/plain") || "";
+    if (files.length > 0) {
+      ev.preventDefault();
+      this._stageFiles(files);
+      const trimmed = plain.trim();
+      const isFilePath = !trimmed || /^(file:\/\/|\/(home|var|tmp|mnt|run|usr|etc)\/)/i.test(trimmed)
+        || files.some((f) => f.name && trimmed === f.name);
+      if (!isFilePath) this._insertTextAtCursor(plain);
+      else this._replyBox.focus();
+      return;
+    }
+    if (!fromTextarea && plain) {
+      ev.preventDefault();
+      this._insertTextAtCursor(plain);
+    }
+  }
+  async _pasteFromClipboardBtn() {
+    this._touchInteract();
+    if (this._sending) return;
+    if (!navigator.clipboard) {
+      this._errMsg = "Clipboard button unavailable — use Ctrl+V or right-click → Paste.";
+      this._hdrSig = "";
+      this._renderThreadHeader();
+      return;
+    }
+    try {
+      if (typeof navigator.clipboard.read === "function") {
+        const items = await navigator.clipboard.read();
+        const files = [];
+        let text = "";
+        for (const item of items) {
+          const imgType = item.types.find((t) => t.startsWith("image/"));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            const ext = imgType.split("/")[1]?.replace("jpeg", "jpg") || "png";
+            const ts = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
+            files.push(new File([blob], `pasted-${ts}.${ext}`, { type: imgType }));
+          } else if (item.types.includes("text/plain") && !text) {
+            const blob = await item.getType("text/plain");
+            text = await blob.text();
+          }
+        }
+        if (files.length) {
+          this._stageFiles(files);
+          if (text) this._insertTextAtCursor(text);
+          else this._replyBox.focus();
+          return;
+        }
+        if (text) {
+          this._insertTextAtCursor(text);
+          return;
+        }
+      }
+      if (typeof navigator.clipboard.readText === "function") {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          this._insertTextAtCursor(text);
+          return;
+        }
+      }
+      this._errMsg = "Clipboard is empty.";
+      this._hdrSig = "";
+      this._renderThreadHeader();
+    } catch (e) {
+      this._errMsg = "Clipboard access blocked — press Ctrl+V or right-click → Paste in the box.";
+      this._hdrSig = "";
+      this._renderThreadHeader();
+      this._replyBox.focus();
+    }
+  }
+  async _prepareFileForUpload(file) {
+    // Convert WebP/AVIF images to JPEG for maximum Android MMS/RCS compatibility (leave GIFs untouched for animation).
+    if (file.type === "image/webp" || file.type === "image/avif") {
+      try {
+        const bmp = await createImageBitmap(file);
+        const canvas = document.createElement("canvas");
+        canvas.width = bmp.width;
+        canvas.height = bmp.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+        const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.92));
+        if (blob) {
+          const base = (file.name || "image").replace(/\.(webp|avif)$/i, "");
+          return new File([blob], `${base}.jpg`, { type: "image/jpeg" });
+        }
+      } catch (_) {}
+    }
+    return file;
+  }
   async _sendReply() {
     const conv = this._activeConv();
     if (!conv || this._sending) return;
     const text = this._replyBox.value.trim();
-    if (!text) return;
+    const pending = [...(this._pendingFiles || [])];
+    if (!text && pending.length === 0) return;
+
     this._sending = true;
     this._btnSend.disabled = true;
-    this._btnSend.textContent = "Sending…";
+    this._btnAttach.disabled = true;
+    this._btnPaste.disabled = true;
+    this._btnSend.textContent = pending.length ? "Uploading…" : "Sending…";
     this._errMsg = "";
     this._hdrSig = "";
     this._renderThreadHeader();
+
     try {
-      const sent = await this._store.sendText(conv.id, text);
-      this._replyBox.value = "";
-      if (sent) {
-        this._msgs = [...this._msgs, sent];
-        this._renderMessagesList(true);
+      if (pending.length === 0) {
+        const sent = await this._store.sendText(conv.id, text);
+        this._replyBox.value = "";
+        this._autoSizeReplyBox();
+        if (sent) {
+          this._msgs = [...this._msgs, sent];
+          this._renderMessagesList(true);
+        }
+      } else {
+        for (let i = 0; i < pending.length; i++) {
+          this._btnSend.textContent = pending.length > 1 ? `Sending ${i + 1}/${pending.length}…` : "Uploading…";
+          const isLast = i === pending.length - 1;
+          const uploadFile = await this._prepareFileForUpload(pending[i].file);
+          const sent = await this._store.sendMedia(conv.id, uploadFile, isLast ? text : "");
+          if (pending[i].url) { try { URL.revokeObjectURL(pending[i].url); } catch (_) {} }
+          this._pendingFiles = this._pendingFiles.filter((x) => x.id !== pending[i].id);
+          this._renderPendingFiles();
+          if (sent) {
+            this._msgs = [...this._msgs, sent];
+            this._renderMessagesList(true);
+          }
+        }
+        this._replyBox.value = "";
+        this._autoSizeReplyBox();
       }
       this._replyBox.focus();
     } catch (e) {
@@ -1737,6 +2135,8 @@ class OpsMessagesPopup extends HTMLElement {
     } finally {
       this._sending = false;
       this._btnSend.disabled = false;
+      this._btnAttach.disabled = false;
+      this._btnPaste.disabled = false;
       this._btnSend.textContent = "Send";
     }
   }
